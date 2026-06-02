@@ -6,7 +6,13 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "historical_points")
+@Table(
+        name = "historical_points",
+        indexes = {
+                @Index(name = "idx_tag_timestamp", columnList = "tag_name, time_stamp"),
+                @Index(name = "idx_tag_name", columnList = "tag_name"),
+        }
+)
 public class HistoricalPointEntity {
     @Id
     @GeneratedValue(strategy =  GenerationType.IDENTITY)

@@ -20,9 +20,10 @@ public class HistoryController {
             @RequestParam(defaultValue = "10") int points,
             @RequestParam(required = false) String start,
             @RequestParam(required = false) String end,
-            @RequestParam(required = false) Quality quality
+            @RequestParam(required = false) Quality quality,
+            @RequestParam(defaultValue = "0") int page
             ) {
-        return tagHistoryController.getHistoricalData(tag, points, start, end, quality);
+        return tagHistoryController.getHistoricalData(tag, points, page, start, end, quality);
     }
 
     @GetMapping("/api/tags/latest")

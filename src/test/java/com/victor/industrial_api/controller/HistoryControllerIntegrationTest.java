@@ -9,10 +9,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.hamcrest.Matchers.*;
@@ -154,6 +156,68 @@ class HistoryControllerIntegrationTest {
                 .andExpect(status().isOk());
 
         assertEquals(3, repository.count());
+    }
+
+    // Test after adding the indexes
+    @Test
+    void getHistory_largeDataset_returnsWithinReasonableTime() throws Exception {
+        // Insert 500 points
+        for (int i = 0; i < 500; i++) {
+            repository.save(new HistoricalPointEntity(
+                    "temperature",
+                    Instant.now().minusSeconds(500 - i),
+                    20.0f + i * 0.01f,
+                    Quality.GOOD
+            ));
+        }
+
+        long start = System.currentTimeMillis();
+
+        mockMvc.perform(get("/api/tags/history")
+                        .param("tag", "temperature")
+                        .param("points", "100"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(100))
+                );
+
+        long elapsed = System.currentTimeMillis() - start;
+
+        // Does it complete in less than a second
+        assertTrue(elapsed < 1000, "Query took too long: " + elapsed + "ms");
+    }
+
+    // --- Pagination tests
+    @Test
+    void getHistory_pagination_returnsCorrectPage() throws Exception {
+        insertPoints("temperature", 20);
+
+        // Page 0, 5 points per page
+        mockMvc.perform(get("/api/tags/history")
+                        .param("tag", "temperature")
+                        .param("points", "5")
+                        .param("page", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(5)));
+
+        // Page 1, 5 points per page
+        mockMvc.perform(get("/api/tags/history")
+                        .param("tag", "temperature")
+                        .param("points", "5")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(5)));
+    }
+
+    @Test
+    void getHistory_pageExceedsData_returnsEmptyList() throws Exception {
+        insertPoints("temperature", 5);
+
+        mockMvc.perform(get("/api/tags/history")
+                        .param("tag", "temperature")
+                        .param("points", "5")
+                        .param("page", "99"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     // --- Helpers ---

@@ -46,28 +46,28 @@ public class TagHistoryServiceTest {
     @Test
     void getHistoricalData_nullTagName_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> {
-            service.getHistoricalData(null, 10, null, null, null);
+            service.getHistoricalData(null, 10, 0, null, null,null);
         });
     }
 
     @Test
     void getHistoricalData_emptyTagName_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> {
-           service.getHistoricalData("", 10, null, null, null);
+           service.getHistoricalData("", 10, 0,null, null, null);
         });
     }
 
     @Test
     void getHistoricalData_pointsTooLow_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> {
-            service.getHistoricalData("temperature", 0, null, null, null);
+            service.getHistoricalData("temperature", 0, 0, null, null, null);
         });
     }
 
     @Test
     void getHistoricalData_pointsTooHigh_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> {
-            service.getHistoricalData("temperature", 1001, String.valueOf(0), null, null);
+            service.getHistoricalData("temperature", 1001, 0, String.valueOf(0), null, null);
         });
     }
 
@@ -75,7 +75,7 @@ public class TagHistoryServiceTest {
     void getHistoricalData_startAfterEnd_throwsIllegalArgumentException() {
         assertThrows(IllegalArgumentException.class, () -> {
             service.getHistoricalData(
-                    "temperature", 1001,
+                    "temperature", 1001, 0,
                     "2026-05-21T12:00:00Z",
                     "2026-05-21T10:00:00Z",
                     null
@@ -86,7 +86,7 @@ public class TagHistoryServiceTest {
     @Test
     void getHistoricalData_invalidTag_throwsTagNotFoundException() {
         assertThrows(TagNotFoundException.class, () -> {
-            service.getHistoricalData("invalid_tag", 10, null,null,null);
+            service.getHistoricalData("invalid_tag", 10, 0, null,null,null);
         });
     }
 }
