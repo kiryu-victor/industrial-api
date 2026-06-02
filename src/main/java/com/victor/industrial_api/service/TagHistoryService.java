@@ -6,6 +6,10 @@ import com.victor.industrial_api.exception.TagNotFoundException;
 import com.victor.industrial_api.model.HistoricalPoint;
 import com.victor.industrial_api.model.Quality;
 import com.victor.industrial_api.repository.HistoricalPointRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -80,7 +84,7 @@ public class TagHistoryService {
     }
 
     public List<HistoricalPoint> getHistoricalData(
-            String tagName, int points,
+            String tagName, int points, int page,
             String start, String end, Quality quality) {
         // Validation
         if (tagName == null || tagName.isEmpty()) {
@@ -96,7 +100,7 @@ public class TagHistoryService {
         // Parse timestamps
         Instant startTime = (start != null)
                 ? Instant.parse(start)
-                : Instant.now().minus(2, ChronoUnit.HOURS);
+                : Instant.now().minus(10, ChronoUnit.HOURS);
         Instant endTime = (end != null)
                 ? Instant.parse(end)
                 : Instant.now();
@@ -107,6 +111,7 @@ public class TagHistoryService {
         }
 
         // Query DB
+        /*
         List<HistoricalPointEntity> entities = repository.findByTagNameAndTimeStampBetween(tagName, startTime, endTime);
 
         // Filter by quality
@@ -119,6 +124,24 @@ public class TagHistoryService {
         // Limit to request points
         if (entities.size() > points) {
             entities = entities.subList(0, points);
+        }
+
+        return toRecordList(entities);
+        */
+
+        // Query DB with pagination instead
+        Pageable pageable = PageRequest.of(page, points, Sort.by("timeStamp").descending());
+
+        Page<HistoricalPointEntity> entityPage = repository.findByTagNameAndTimeStampBetween(
+                tagName, startTime, endTime, pageable
+        );
+
+        List<HistoricalPointEntity> entities = entityPage.getContent();
+
+        if (quality != null) {
+            entities = entities.stream()
+                    .filter(e -> e.getQuality() == quality)
+                    .toList();
         }
 
         return toRecordList(entities);

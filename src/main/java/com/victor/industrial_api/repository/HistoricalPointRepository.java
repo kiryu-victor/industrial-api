@@ -1,6 +1,8 @@
 package com.victor.industrial_api.repository;
 
 import com.victor.industrial_api.entity.HistoricalPointEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -21,4 +23,12 @@ public interface HistoricalPointRepository extends JpaRepository<HistoricalPoint
 
     // Find the latest point for a tag
     HistoricalPointEntity findFirstByTagNameOrderByTimeStampDesc(String tagName);
+
+    // Adding pagination
+    Page<HistoricalPointEntity> findByTagNameAndTimeStampBetween(
+            String tagName,
+            Instant start,
+            Instant end,
+            Pageable pageable
+    );
 }
