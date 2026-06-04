@@ -4,6 +4,8 @@ import com.victor.industrial_api.entity.HistoricalPointEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -30,5 +32,71 @@ public interface HistoricalPointRepository extends JpaRepository<HistoricalPoint
             Instant start,
             Instant end,
             Pageable pageable
+    );
+
+
+    // --- QUERIES ---
+
+    // Use of Double and Long: they can return null, while float and long can't
+    // Use of String instead of Quality enum: the native queries DON'T KNOW about enums (varchar on the DB)
+
+    // Sends the query directly to PostgreSQL
+    // :tagName will take the value from @Param("tagName") String tagName
+    // nativeQuery = true, so Spring treats it as SQL query and no JPQL
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            """, nativeQuery = true)
+    long countByTag(@Param("tagName") String tagName);
+
+    @Query(value = """
+            SELECT AVG(data_value)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            """, nativeQuery = true)
+    Double avgByTagAndTimeRange(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
+
+    @Query(value = """
+            SELECT MIN(data_value)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            """, nativeQuery = true)
+    Double minByTagAndTimeRange(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
+
+    @Query(value = """
+            SELECT MAX(data_value)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            """, nativeQuery = true)
+    Double maxByTagAndTimeRange(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
+
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            AND quality = :quality
+            """, nativeQuery = true)
+    Long countByTagAndQuality(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end,
+            @Param("quality") String quality
     );
 }

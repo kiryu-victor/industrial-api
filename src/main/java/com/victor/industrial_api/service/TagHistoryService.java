@@ -1,5 +1,6 @@
 package com.victor.industrial_api.service;
 
+import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
 import com.victor.industrial_api.entity.HistoricalPointEntity;
 import com.victor.industrial_api.exception.TagNotFoundException;
@@ -188,5 +189,37 @@ public class TagHistoryService {
         List<HistoricalPointEntity> saved = repository.saveAll(entities);
 
         return toRecordList(saved);
+    }
+
+    // --- AGGREGATION ---
+    public AggregateResult getAggregates(String tagName, String start, String end) {
+        // Validate tag
+        getTagConfig(tagName);
+
+        Instant startTime = (start != null)
+                ? Instant.parse(start)
+                : Instant.now().minus(10, ChronoUnit.HOURS);
+        Instant endTime = (end != null)
+                ? Instant.parse(end)
+                : Instant.now();
+
+        if (startTime.isAfter(endTime)) {
+            throw new IllegalArgumentException("Start time cannot be after end time.");
+        }
+
+        Double avg = repository.avgByTagAndTimeRange(tagName, startTime, endTime);
+        Double min = repository.minByTagAndTimeRange(tagName, startTime, endTime);
+        Double max = repository.maxByTagAndTimeRange(tagName, startTime, endTime);
+        Long count = repository.countByTag(tagName);
+
+        return new AggregateResult(
+                tagName,
+                startTime.toString(),
+                endTime.toString(),
+                count,
+                avg,
+                min,
+                max
+        );
     }
 }
