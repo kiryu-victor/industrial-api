@@ -1,5 +1,6 @@
 package com.victor.industrial_api.controller;
 
+import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
 import com.victor.industrial_api.model.HistoricalPoint;
 import com.victor.industrial_api.model.Quality;
@@ -31,6 +32,14 @@ public class HistoryController {
     // Hay que meterlo como "/api/tags/latest?tag=temperature"
     public HistoricalPoint latest(@RequestParam String tag) {
         return tagHistoryController.getLatestData(tag);
+    }
+
+    @GetMapping("/api/tags/aggregate")
+    public AggregateResult aggregate(
+            @RequestParam String tag,
+            @RequestParam(required = false) String start,
+            @RequestParam(required = false) String end) {
+        return tagHistoryController.getAggregates(tag, start, end);
     }
 
 

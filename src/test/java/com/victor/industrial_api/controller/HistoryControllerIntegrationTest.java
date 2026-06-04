@@ -158,6 +158,7 @@ class HistoryControllerIntegrationTest {
         assertEquals(3, repository.count());
     }
 
+
     // Test after adding the indexes
     @Test
     void getHistory_largeDataset_returnsWithinReasonableTime() throws Exception {
@@ -185,6 +186,7 @@ class HistoryControllerIntegrationTest {
         // Does it complete in less than a second
         assertTrue(elapsed < 1000, "Query took too long: " + elapsed + "ms");
     }
+
 
     // --- Pagination tests
     @Test
@@ -220,8 +222,54 @@ class HistoryControllerIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(0)));
     }
 
-    // --- Helpers ---
 
+    // --- Aggregations ---
+    @Test
+    void aggregate_validTag_returnsAggregateResult() throws Exception {
+        insertPoints("temperature", 10);
+
+        mockMvc.perform(get("/api/tags/aggregate")
+                        .param("tag", "temperature"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tag").value("temperature"))
+                .andExpect(jsonPath("$.count").exists())
+                .andExpect(jsonPath("$.avg").exists())
+                .andExpect(jsonPath("$.min").exists())
+                .andExpect(jsonPath("$.max").exists());
+    }
+
+    @Test
+    void aggregate_invalidTag_return404() throws Exception {
+        mockMvc.perform(get("/api/tags/aggregate")
+                        .param("tag", "wind"))
+                .andExpect(status().isNotFound());
+    }
+
+    /*
+    @Test
+    void aggregate_minLessThanMax() throws Exception {
+        insertPoints("pressure", 20);
+
+        mockMvc.perform(get("/api/tags/aggregate")
+                        .param("tag", "pressure"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.min").value(
+                        org.hamcrest.Matchers.lessThanOrEqualTo(
+                                jsonPath("$.max"))));
+    }
+
+     */
+
+    @Test
+    void aggregate_noData_returnsNullAggregates() throws Exception {
+        mockMvc.perform(get("/api/tags/aggregate")
+                        .param("tag", "temperature"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avg").isEmpty());
+    }
+
+
+    // --- Helpers ---
     private void insertPoints(String tagName, int count) {
         for (int i = 0; i < count; i++) {
             repository.save(new HistoricalPointEntity(
