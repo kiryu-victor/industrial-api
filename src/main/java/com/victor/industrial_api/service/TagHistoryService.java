@@ -2,6 +2,7 @@ package com.victor.industrial_api.service;
 
 import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
+import com.victor.industrial_api.dto.TimeBucketResult;
 import com.victor.industrial_api.entity.HistoricalPointEntity;
 import com.victor.industrial_api.exception.TagNotFoundException;
 import com.victor.industrial_api.model.HistoricalPoint;
@@ -221,5 +222,108 @@ public class TagHistoryService {
                 min,
                 max
         );
+    }
+
+
+    // --- TIME BUCKETS ---
+    /*
+    public List<TimeBucketResult> getTimeBucket(String tagName, String bucketSize, String start, String end) {
+        // Validate tag
+        getTagConfig(tagName);
+
+        // Validate bucket size
+        List<String> validBuckets = List.of("minute", "hour", "day", "week", "month");
+        if (!validBuckets.contains(bucketSize)) {
+            throw new IllegalArgumentException("Invalid bucket size. Valid values: " + validBuckets);
+        }
+
+        Instant startTime = (start != null)
+                ? Instant.parse(start)
+                : Instant.now().minus(2, ChronoUnit.HOURS);
+        Instant endTime = (end != null)
+                ? Instant.parse(end)
+                : Instant.now();
+
+        if (startTime.isAfter(endTime)) {
+            throw new IllegalArgumentException("Start time cannot be after end time");
+        }
+
+        List<Object[]> rows = repository.findTimeBuckets(tagName, bucketSize, startTime, endTime);
+
+        return rows.stream()
+                .map(row -> new TimeBucketResult(
+                        ((java.sql.Timestamp) row[0]).toInstant(),
+                        (Double) row[1],
+                        (Double) row[2],
+                        (Double) row[3],
+                        (Long) row[4]
+                ))
+                .toList();
+    }
+
+     */
+
+    public List<TimeBucketResult> getTimeBucket(String tagName, String bucketSize, String start, String end) {
+        // Validate tag
+        getTagConfig(tagName);
+
+        // Validate bucket size
+        List<String> validBuckets = List.of("minute", "hour", "day", "week", "month");
+        if (!validBuckets.contains(bucketSize)) {
+            throw new IllegalArgumentException("Invalid bucket size. Valid values: " + validBuckets);
+        }
+
+        Instant startTime = (start != null)
+                ? Instant.parse(start)
+                : Instant.now().minus(2, ChronoUnit.HOURS);
+        Instant endTime = (end != null)
+                ? Instant.parse(end)
+                : Instant.now();
+
+        if (startTime.isAfter(endTime)) {
+            throw new IllegalArgumentException("Start time cannot be after end time");
+        }
+
+        List<Object[]> rows = repository.findTimeBuckets(tagName, bucketSize, startTime, endTime);
+
+        return rows.stream()
+                .map(row -> new TimeBucketResult(
+                        toInstant(row[0]),
+                        toDouble(row[1]),
+                        toDouble(row[2]),
+                        toDouble(row[3]),
+                        toLong(row[4])
+                ))
+                .toList();
+    }
+
+    // --- RAW ROW CONVERSION HELPERS ---
+    private Instant toInstant(Object value) {
+        if (value instanceof java.time.Instant i)      // ← add this first
+            return i;
+        if (value instanceof java.sql.Timestamp ts)
+            return ts.toInstant();
+        if (value instanceof java.time.OffsetDateTime odt)
+            return odt.toInstant();
+        if (value instanceof java.time.LocalDateTime ldt)
+            return ldt.toInstant(java.time.ZoneOffset.UTC);
+        throw new IllegalStateException(
+                "Unexpected timestamp type: " + value.getClass().getName());
+    }
+
+    private Double toDouble(Object value) {
+        if (value == null) return null;
+        if (value instanceof Double d) return d;
+        if (value instanceof java.math.BigDecimal bd) return bd.doubleValue();
+        if (value instanceof Float f) return f.doubleValue();
+        return ((Number) value).doubleValue();
+    }
+
+    private Long toLong(Object value) {
+        if (value == null) return null;
+        if (value instanceof Long l) return l;
+        if (value instanceof java.math.BigDecimal bd) return bd.longValue();
+        if (value instanceof Integer i) return i.longValue();
+        return ((Number) value).longValue();
     }
 }
