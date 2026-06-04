@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -266,6 +267,60 @@ class HistoryControllerIntegrationTest {
                         .param("tag", "temperature"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.avg").isEmpty());
+    }
+
+
+    // --- Time buckets
+    @Test
+    @org.junit.jupiter.api.Tag("postgres-only")
+    void timeBuckets_hourlyBuckets_returnsGroupedData() throws Exception {
+        // Insert 10 points spread across 2 hours
+        Instant base = Instant.now().minus(2, ChronoUnit.HOURS);
+        for (int i = 0; i < 10; i++) {
+            repository.save(new HistoricalPointEntity(
+                    "temperature",
+                    base.plusSeconds(i * 720), // every 12 minutes
+                    20.0f + i,
+                    Quality.GOOD
+            ));
+        }
+
+        mockMvc.perform(get("/api/tags/buckets")
+                        .param("tag", "temperature")
+                        .param("bucketSize", "hour"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].avg").exists())
+                .andExpect(jsonPath("$[0].count").exists())
+                .andExpect(jsonPath("$[0].bucket").exists());
+    }
+
+    @Test
+    void timeBuckets_invalidBucketSize_returns400() throws Exception {
+        mockMvc.perform(get("/api/tags/buckets")
+                        .param("tag", "temperature")
+                        .param("bucketSize", "decade"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void timeBuckets_invalidTag_returns404() throws Exception {
+        mockMvc.perform(get("/api/tags/buckets")
+                        .param("tag", "wind")
+                        .param("bucketSize", "hour"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("postgres-only")
+    void timeBuckets_emptyRange_returnsEmptyList() throws Exception {
+        mockMvc.perform(get("/api/tags/buckets")
+                        .param("tag", "temperature")
+                        .param("bucketSize", "hour")
+                        .param("start", "2020-01-01T00:00:00Z")
+                        .param("end",   "2020-01-01T01:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
 

@@ -99,4 +99,27 @@ public interface HistoricalPointRepository extends JpaRepository<HistoricalPoint
             @Param("end") Instant end,
             @Param("quality") String quality
     );
+
+    // --- TIME BUCKET ---
+    @Query(value = """
+            SELECT
+                DATE_TRUNC(:bucketSize, time_stamp) AS bucket,
+                AVG(data_value) AS avg,
+                MIN(data_value) AS min,
+                MAX(data_value) AS max,
+                COUNT(*) AS count
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            GROUP BY bucket
+            ORDER BY bucket ASC
+            """, nativeQuery = true)
+    // List<Objet[]> : Native queries return custom object that can't be mapped to HistoricalPointEntity
+    // Each array element is one column in the SELECT: [0]=bucket, [1]=avg...
+    List<Object[]> findTimeBuckets(
+            @Param("tagName") String tagName,
+            @Param("bucketSize") String bucketSize,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
 }

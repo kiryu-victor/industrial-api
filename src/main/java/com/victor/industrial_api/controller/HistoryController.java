@@ -2,6 +2,7 @@ package com.victor.industrial_api.controller;
 
 import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
+import com.victor.industrial_api.dto.TimeBucketResult;
 import com.victor.industrial_api.model.HistoricalPoint;
 import com.victor.industrial_api.model.Quality;
 import com.victor.industrial_api.service.TagHistoryService;
@@ -42,6 +43,14 @@ public class HistoryController {
         return tagHistoryController.getAggregates(tag, start, end);
     }
 
+    @GetMapping("/api/tags/buckets")
+    public List<TimeBucketResult> timeBuckets(
+            @RequestParam String tag,
+            @RequestParam(defaultValue = "hour") String bucketSize,
+            @RequestParam(required = false) String start,
+            @RequestParam(required = false) String end) {
+        return tagHistoryController.getTimeBucket(tag, bucketSize, start, end);
+    }
 
     // --- CREATE ---
     @PostMapping("/api/tags/data")
