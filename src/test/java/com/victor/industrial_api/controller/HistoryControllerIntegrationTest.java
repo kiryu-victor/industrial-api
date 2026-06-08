@@ -344,4 +344,48 @@ class HistoryControllerIntegrationTest {
                 quality
         ));
     }
+
+
+    // --- Downsampling
+    @Test
+    @org.junit.jupiter.api.Tag("postgres-only")
+    void downsample_bucketMethod_returnsReducedPoints() throws Exception {
+        insertPoints("temperature", 50);
+
+        mockMvc.perform(get("/api/tags/downsample")
+                        .param("tag", "temperature")
+                        .param("targetPoints", "10")
+                        .param("method", "bucket"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("postgres-only")
+    void downsample_nthMethod_returnsReducedPoints() throws Exception {
+        insertPoints("temperature", 50);
+
+        mockMvc.perform(get("/api/tags/downsample")
+                        .param("tag", "temperature")
+                        .param("targetPoints", "10")
+                        .param("method", "nth"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void downsample_invalidMethod_returns400() throws Exception {
+        mockMvc.perform(get("/api/tags/downsample")
+                        .param("tag", "temperature")
+                        .param("method", "invalid"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void downsample_invalidTag_returns404() throws Exception {
+        mockMvc.perform(get("/api/tags/downsample")
+                        .param("tag", "wind")
+                        .param("method", "bucket"))
+                .andExpect(status().isNotFound());
+    }
 }

@@ -2,6 +2,7 @@ package com.victor.industrial_api.controller;
 
 import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
+import com.victor.industrial_api.dto.DownsampleResult;
 import com.victor.industrial_api.dto.TimeBucketResult;
 import com.victor.industrial_api.model.HistoricalPoint;
 import com.victor.industrial_api.model.Quality;
@@ -41,6 +42,16 @@ public class HistoryController {
             @RequestParam(required = false) String start,
             @RequestParam(required = false) String end) {
         return tagHistoryController.getAggregates(tag, start, end);
+    }
+
+    @GetMapping("/api/tags/downsample")
+    public List<DownsampleResult> downsample (
+            @RequestParam String tag,
+            @RequestParam(defaultValue = "100") int targetPoints,
+            @RequestParam(defaultValue = "bucket") String method,
+            @RequestParam(required = false) String start,
+            @RequestParam(required = false) String end) {
+        return tagHistoryController.downsample(tag, targetPoints, method, start, end);
     }
 
     @GetMapping("/api/tags/buckets")

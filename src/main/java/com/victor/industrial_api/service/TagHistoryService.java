@@ -2,6 +2,7 @@ package com.victor.industrial_api.service;
 
 import com.victor.industrial_api.dto.AggregateResult;
 import com.victor.industrial_api.dto.DataPointRequest;
+import com.victor.industrial_api.dto.DownsampleResult;
 import com.victor.industrial_api.dto.TimeBucketResult;
 import com.victor.industrial_api.entity.HistoricalPointEntity;
 import com.victor.industrial_api.exception.TagNotFoundException;
@@ -35,6 +36,7 @@ public class TagHistoryService {
     // ----- TAG CONFIG -----
     public record TagConfig(float baseValue, float range, int intervalSeconds) {}
 
+
     public TagConfig getTagConfig(String tagName) {
         return switch (tagName) {
             case "flow" -> new TagConfig(100.0f, 50.0f, 10);
@@ -51,10 +53,12 @@ public class TagHistoryService {
     // --- REPOSITORIES ---
     private final HistoricalPointRepository repository;
 
+
     // Constructor injection
     public TagHistoryService(HistoricalPointRepository repository) {
         this.repository = repository;
     }
+
 
     // Conversion methods
     private HistoricalPoint toRecord(HistoricalPointEntity entity) {
@@ -84,6 +88,7 @@ public class TagHistoryService {
 
         return toRecord(entity);
     }
+
 
     public List<HistoricalPoint> getHistoricalData(
             String tagName, int points, int page,
@@ -149,6 +154,7 @@ public class TagHistoryService {
         return toRecordList(entities);
     }
 
+
     // CREATE
     @Transactional
     public HistoricalPoint writeDataPoint(String tagName, float value, Quality quality) {
@@ -191,6 +197,7 @@ public class TagHistoryService {
 
         return toRecordList(saved);
     }
+
 
     // --- AGGREGATION ---
     public AggregateResult getAggregates(String tagName, String start, String end) {
@@ -296,6 +303,108 @@ public class TagHistoryService {
                 ))
                 .toList();
     }
+
+
+    // --- DOWNSAMPLE
+    public List<DownsampleResult> downsample(
+            String tagName, int targetPoints, String method, String start, String end) {
+        // Validate tag
+        getTagConfig(tagName);
+
+        // Validate method
+        if (!List.of("nth", "bucket").contains(method)) {
+            throw new IllegalArgumentException("Invalid method. Valid values: nth, bucket");
+        }
+
+        if (targetPoints < 1 || targetPoints > 1000) {
+            throw new IllegalArgumentException("targetPoints must be between 1 and 1000");
+        }
+
+        Instant startTime = (start != null)
+                ? Instant.parse(start)
+                : Instant.now().minus(7, ChronoUnit.DAYS);
+
+        Instant endTime = (end != null)
+                ? Instant.parse(end)
+                : Instant.now();
+
+        if (startTime.isAfter(endTime)) {
+            throw new IllegalArgumentException("Start time cannot be after end time");
+        }
+
+        if (method.equals("nth")) {
+            return downsampleNth(tagName, targetPoints, startTime, endTime);
+        } else {
+            return downsampleBucket(tagName, targetPoints, startTime, endTime);
+        }
+    }
+
+
+    private List<DownsampleResult> downsampleNth(
+            String tagName, int targetPoints, Instant startTime, Instant endTime) {
+        // Calculate total points in range
+        long totalPoints = repository.countByTagAndTimeRange(tagName, startTime, endTime);
+
+        // Calculate N
+        int nth = (int) Math.max(1, totalPoints / targetPoints);
+
+        List<HistoricalPointEntity> entities = repository.findEveryNthPoint(
+                tagName, startTime, endTime, nth, targetPoints
+        );
+
+        return entities.stream()
+                .map(e -> new DownsampleResult(
+                        e.getTimeStamp(),
+                        (double) e.getDataValue(),
+                        e.getQuality(),
+                        "nth",
+                        targetPoints,
+                        entities.size()
+                ))
+                .toList();
+    }
+
+
+    private List<DownsampleResult> downsampleBucket(
+            String tagName, int targetPoints,
+            Instant startTime, Instant endTime) {
+
+        // Calculate bucket size based on time range and target points
+        long totalSeconds = ChronoUnit.SECONDS.between(startTime, endTime);
+        long secondsPerBucket = Math.max(1, totalSeconds / targetPoints);
+
+        // Choose DATE_TRUNC interval based on bucket size
+        String bucketSize;
+        if (secondsPerBucket < 120) {
+            bucketSize = "minute";
+        } else if (secondsPerBucket < 7200) {
+            bucketSize = "hour";
+        } else if (secondsPerBucket < 172800) {
+            bucketSize = "day";
+        } else {
+            bucketSize = "week";
+        }
+
+        List<Object[]> rows = repository.findTimeBuckets(
+                tagName, bucketSize, startTime, endTime);
+
+        // Limit to targetPoints
+        List<Object[]> limited = rows.size() > targetPoints
+                ? rows.subList(0, targetPoints)
+                : rows;
+
+        return limited.stream()
+                .map(row -> new DownsampleResult(
+                        toInstant(row[0]),
+                        toDouble(row[1]),  // avg value
+                        Quality.GOOD,      // bucket averages don't have a single quality
+                        "bucket",
+                        targetPoints,
+                        limited.size()
+                ))
+                .toList();
+    }
+
 
     // --- RAW ROW CONVERSION HELPERS ---
     private Instant toInstant(Object value) {

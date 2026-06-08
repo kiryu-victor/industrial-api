@@ -122,4 +122,39 @@ public interface HistoricalPointRepository extends JpaRepository<HistoricalPoint
             @Param("start") Instant start,
             @Param("end") Instant end
     );
+
+
+    // --- NTH POINT ---
+    // MOD: module functions for filtering
+    @Query(value = """
+    SELECT * FROM (
+        SELECT *,
+            ROW_NUMBER() OVER (ORDER BY time_stamp ASC) AS rn
+        FROM historical_points
+        WHERE tag_name = :tagName
+        AND time_stamp BETWEEN :start AND :end
+    ) AS numbered
+    WHERE MOD(CAST(rn AS INTEGER), :nth) = 0
+    ORDER BY time_stamp ASC
+    LIMIT :maxPoints
+    """, nativeQuery = true)
+    List<HistoricalPointEntity> findEveryNthPoint(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end,
+            @Param("nth") int nth,
+            @Param("maxPoints") int maxPoints
+    );
+
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM historical_points
+            WHERE tag_name = :tagName
+            AND time_stamp BETWEEN :start AND :end
+            """, nativeQuery = true)
+    long countByTagAndTimeRange(
+            @Param("tagName") String tagName,
+            @Param("start") Instant start,
+            @Param("end") Instant end
+    );
 }
