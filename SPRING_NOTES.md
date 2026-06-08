@@ -290,26 +290,20 @@ needs via parameters and returns a result without modifying shared state.
 public class TagHistoryService {
     // No fields storing request data
 
-    public List<HistoricalPoint> getHistoricalData(String tagName) {
-        List<HistoricalPoint> points = new ArrayList<>();
-        // generate and return
-        return points;
+    public List<HistoricalPoint> getData(String tag) {
+        // Generate fresh data each call
     }
 }
 ```
 
 **Why now:**
-After DI is understood, you learn about service lifecycle. Spring services are
-singletons — one instance shared across all requests.
+After dependency injection works, you learn service lifecycle. Need to understand
+services are singletons by default.
 
 **Why it exists:**
-If a singleton stores request-specific data in a field:
-- Request A writes to the field
-- Request B overwrites it before A finishes reading
-- Both requests get corrupted data
-
-Stateless services avoid this entirely. Fields are only used for injected dependencies
-(like repositories), never for request data.
+Services are shared across all requests — Spring creates one instance for the entire
+application. If you store request data in a field, all concurrent requests read and
+write the same field simultaneously, corrupting each other's data.
 
 ---
 
@@ -338,8 +332,7 @@ the switch was duplicated in each method.
 
 **Why it exists:**
 Single source of truth. If temperature's range changes, you change it in one place.
-Multiple callers (`getHistoricalData`, `getLatestData`, `DataSeedService`) all use
-the same configuration.
+Multiple callers use the same configuration without duplication.
 
 ---
 
@@ -367,10 +360,8 @@ After services work, you add defensive checks. Validation belongs in the service
 not the controller, because the service is the entry point for all callers.
 
 **Why it exists:**
-Without validation:
-- Bad input reaches the database
-- Errors appear deep in the stack with unhelpful messages
-- Clients cannot tell what they did wrong
+Without validation, bad input reaches the database. Errors appear deep in the stack
+with unhelpful messages. Clients cannot tell what they did wrong.
 
 ---
 
@@ -468,9 +459,9 @@ services:
 
 **Commands:**
 ```bash
-docker-compose up -d     # start in background
-docker-compose down      # stop
-docker ps                # list running containers
+docker-compose up -d       # start in background
+docker-compose down        # stop
+docker ps                  # list running containers
 docker logs industrial_db  # view database logs
 ```
 
@@ -491,7 +482,6 @@ Before any database code can work, the database must exist and be reachable.
 Two additions to `pom.xml` and connection settings in `application.properties`.
 
 ```xml
-<!-- pom.xml -->
 <dependency>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-data-jpa</artifactId>
@@ -504,7 +494,6 @@ Two additions to `pom.xml` and connection settings in `application.properties`.
 ```
 
 ```properties
-# application.properties
 spring.datasource.url=jdbc:postgresql://localhost:5432/industrial_api
 spring.datasource.username=industrial
 spring.datasource.password=industrial123
@@ -533,7 +522,10 @@ A Java class mapped to a database table. JPA annotations define the mapping.
 
 ```java
 @Entity
-@Table(name = "historical_points")
+@Table(name = "historical_points", indexes = {
+    @Index(name = "idx_tag_timestamp", columnList = "tag_name, time_stamp"),
+    @Index(name = "idx_tag_name",      columnList = "tag_name")
+})
 public class HistoricalPointEntity {
 
     @Id
@@ -546,8 +538,8 @@ public class HistoricalPointEntity {
     @Column(nullable = false)
     private Instant timeStamp;
 
-    @Column(nullable = false)
-    private float value;
+    @Column(name = "\"value\"", nullable = false)
+    private float dataValue;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -556,12 +548,7 @@ public class HistoricalPointEntity {
     public HistoricalPointEntity() {} // Required by JPA
 
     public HistoricalPointEntity(String tagName, Instant timeStamp,
-                                  float value, Quality quality) {
-        this.tagName = tagName;
-        this.timeStamp = timeStamp;
-        this.value = value;
-        this.quality = quality;
-    }
+                                  float dataValue, Quality quality) { ... }
 
     // Getters and setters for every field
 }
@@ -573,6 +560,7 @@ public class HistoricalPointEntity {
 |---|---|
 | `@Entity` | Marks this class as a database entity |
 | `@Table(name = "...")` | Sets the table name in PostgreSQL |
+| `@Index` | Creates a database index on the specified columns |
 | `@Id` | Marks the primary key field |
 | `@GeneratedValue(strategy = GenerationType.IDENTITY)` | Auto-increment ID |
 | `@Column(nullable = false)` | Column cannot be null |
@@ -591,9 +579,58 @@ The entity is a mutable class that JPA can instantiate and populate from databas
 - Database structure and API structure should be independent
 - If the database changes, the API stays stable
 
+**Field naming note:**
+`value` is a reserved word in H2. The column name is quoted explicitly:
+`@Column(name = "\"value\"")`. The Java field is named `dataValue` to avoid
+the conflict entirely.
+
+**camelCase to snake_case:**
+Hibernate automatically converts Java camelCase field names to snake_case column names.
+`timeStamp` → `time_stamp`. Repository method names must match the Java field name,
+not the database column name.
+
 ---
 
-### 6.4 Repository Interface
+### 6.4 Database Indexes
+
+**What it is:**
+An index is a separate data structure that maps field values to row locations.
+Like a book index — instead of reading every page, you jump directly to the right rows.
+
+```java
+@Table(name = "historical_points", indexes = {
+    @Index(name = "idx_tag_timestamp", columnList = "tag_name, time_stamp"),
+    @Index(name = "idx_tag_name",      columnList = "tag_name")
+})
+```
+
+**Why now:**
+Added before queries. Every query you write hits the database. Without indexes,
+every query does a full table scan — reads every row. With indexes, queries jump
+directly to matching rows.
+
+**Why it exists:**
+Without index: `SELECT * WHERE tag_name = 'temperature'` reads all 1,000,000 rows.
+With index: the same query reads ~20 rows (B-tree depth).
+
+**Composite index `idx_tag_timestamp`:**
+The most common query filters by both `tag_name` AND `time_stamp`. A composite index
+on both together is more efficient than two separate indexes because PostgreSQL can
+satisfy both conditions in one index lookup.
+
+**Verify with EXPLAIN ANALYZE:**
+```sql
+EXPLAIN ANALYZE
+SELECT * FROM historical_points
+WHERE tag_name = 'temperature'
+AND time_stamp > NOW() - INTERVAL '1 hour';
+```
+Look for `Index Scan` in the output — this confirms the index is being used.
+`Seq Scan` means the index is not being used.
+
+---
+
+### 6.5 Repository Interface
 
 **File:** `repository/HistoricalPointRepository.java`
 
@@ -612,6 +649,9 @@ public interface HistoricalPointRepository
             String tagName, Instant start, Instant end);
 
     HistoricalPointEntity findFirstByTagNameOrderByTimeStampDesc(String tagName);
+
+    Page<HistoricalPointEntity> findByTagNameAndTimeStampBetween(
+            String tagName, Instant start, Instant end, Pageable pageable);
 }
 ```
 
@@ -634,25 +674,22 @@ the service and the database.
 **Why it exists:**
 - Services should not write SQL directly — it is fragile and hard to test
 - `JpaRepository` provides `save`, `saveAll`, `findAll`, `deleteAll`, `count` for free
-- Spring generates query implementations from method names — no SQL needed for common queries
+- Spring generates query implementations from method names
 
 **Critical note — field name matching:**
 Repository method names must match the Java field name exactly, not the database column name.
 
 ```java
 // Java field: private Instant timeStamp
-// Database column: time_stamp (Hibernate converts camelCase to snake_case)
+// Database column: time_stamp
 
-// CORRECT — matches Java field
-findByTagNameAndTimeStampBetween(...)
-
-// WRONG — matches database column, not Java field
-findByTagNameAndTimestampBetween(...)  // throws exception at startup
+findByTagNameAndTimeStampBetween(...)   // CORRECT — matches Java field
+findByTagNameAndTimestampBetween(...)   // WRONG — throws exception at startup
 ```
 
 ---
 
-### 6.5 Entity-to-Record Conversion
+### 6.6 Entity-to-Record Conversion
 
 **What it is:**
 Private helper methods in the service that convert between the database type
@@ -662,7 +699,7 @@ Private helper methods in the service that convert between the database type
 private HistoricalPoint toRecord(HistoricalPointEntity entity) {
     return new HistoricalPoint(
         entity.getTimeStamp(),
-        entity.getValue(),
+        entity.getDataValue(),
         entity.getQuality()
     );
 }
@@ -685,7 +722,7 @@ needed to return records to the controller.
 
 ---
 
-### 6.6 Transactions (`@Transactional`)
+### 6.7 Transactions (`@Transactional`)
 
 **What it is:**
 `@Transactional` wraps a method in a database transaction. If anything fails,
@@ -704,16 +741,59 @@ public List<HistoricalPoint> writeBatch(List<DataPointRequest> requests) {
 Introduced with batch write operations, where partial success is worse than total failure.
 
 **Why it exists:**
-Without transactions:
-- A batch of 100 points could save 60 and fail on the 61st
-- The database is left in a partial state
-- You cannot know which points were saved
-
-With `@Transactional`, all 100 succeed or none do.
+Without transactions, a batch of 100 points could save 60 and fail on the 61st,
+leaving the database in a partial state. With `@Transactional`, all 100 succeed or none do.
 
 ---
 
-## 7. DTOs — Request Shape Definition
+## 7. Pagination
+
+**File:** `service/TagHistoryService.java`, `repository/HistoricalPointRepository.java`
+
+**What it is:**
+Instead of fetching all matching rows and trimming in Java, you tell the database
+to return only the rows you need.
+
+```java
+Pageable pageable = PageRequest.of(page, points, Sort.by("timeStamp").descending());
+
+Page<HistoricalPointEntity> entityPage = repository.findByTagNameAndTimeStampBetween(
+    tagName, startTime, endTime, pageable
+);
+
+List<HistoricalPointEntity> entities = entityPage.getContent();
+```
+
+The generated SQL:
+```sql
+SELECT * FROM historical_points
+WHERE tag_name = ? AND time_stamp BETWEEN ? AND ?
+ORDER BY time_stamp DESC
+LIMIT ? OFFSET ?
+```
+
+**Why now:**
+Added after repositories work. The previous approach fetched all rows into memory
+then discarded most of them — correct but wasteful at scale.
+
+**Why it exists:**
+Without pagination, a request for 10 points from a tag with 1,000,000 rows loads
+all 1,000,000 into memory, keeps 10, and discards 999,990. This crashes applications
+under real historian load.
+
+**`PageRequest.of(page, size, sort)` parameters:**
+- `page` — zero-indexed page number (0 = first page)
+- `size` — number of rows to return
+- `sort` — `Sort.by("timeStamp").descending()` = most recent first
+
+**`Page` vs `List`:**
+`Page<T>` contains the results plus metadata (total count, total pages).
+`.getContent()` extracts just the list. The metadata is available if you need it
+for building paginated API responses.
+
+---
+
+## 8. DTOs — Request Shape Definition
 
 **File:** `dto/DataPointRequest.java`
 
@@ -739,9 +819,9 @@ body because clients do not provide `id` or `timestamp`.
 
 ---
 
-## 8. Write Operations
+## 9. Write Operations
 
-### 8.1 Single Write
+### 9.1 Single Write
 
 **What it is:**
 A POST endpoint that accepts one data point and saves it to the database.
@@ -757,7 +837,7 @@ public HistoricalPoint writeData(@RequestBody DataPointRequest request) {
 // Service
 @Transactional
 public HistoricalPoint writeDataPoint(String tagName, float value, Quality quality) {
-    getTagConfig(tagName);  // validates tag exists
+    getTagConfig(tagName);
 
     HistoricalPointEntity entity = new HistoricalPointEntity(
         tagName, Instant.now(), value, quality);
@@ -771,24 +851,16 @@ public HistoricalPoint writeDataPoint(String tagName, float value, Quality quali
 After read operations work, you add writes. Single writes are simpler than batch.
 
 **Why it exists:**
-Real systems ingest data. Without write endpoints, the API is read-only and useless
-without external data insertion tools.
+Real systems ingest data. Without write endpoints, the API is read-only.
 
 ---
 
-### 8.2 Batch Write
+### 9.2 Batch Write
 
 **What it is:**
 A POST endpoint that accepts a list of data points and saves them all in one transaction.
 
 ```java
-// Controller
-@PostMapping("/api/tags/batch")
-public List<HistoricalPoint> writeBatch(@RequestBody List<DataPointRequest> requests) {
-    return tagHistoryService.writeBatch(requests);
-}
-
-// Service
 @Transactional
 public List<HistoricalPoint> writeBatch(List<DataPointRequest> requests) {
     List<HistoricalPointEntity> entities = new ArrayList<>();
@@ -805,21 +877,19 @@ public List<HistoricalPoint> writeBatch(List<DataPointRequest> requests) {
 ```
 
 **Why now:**
-After single writes work, you optimize for bulk. Industrial systems receive data from
-many tags simultaneously.
+After single writes work, you optimize for bulk.
 
 **Why it exists:**
-- `saveAll` is more efficient than calling `save` in a loop (one transaction vs many)
-- All points in a batch share the same timestamp (they arrived together)
-- `@Transactional` ensures either all points save or none do
+Industrial systems receive data from many tags simultaneously. OPC servers send
+batches, not single points. `saveAll` is one transaction vs N separate transactions.
 
 ---
 
-## 9. Admin and Seeding
+## 10. Admin and Seeding
 
 **Files:** `controller/AdminController.java`, `service/DataSeedService.java`
 
-### 9.1 Data Seeding
+### 10.1 Data Seeding
 
 **What it is:**
 An admin endpoint that generates and inserts realistic historical data for testing.
@@ -835,43 +905,534 @@ public String seedData(
 }
 ```
 
-**Seeding generates realistic drift:**
+Seeding uses gradual drift instead of random jumps:
 ```java
 float drift = (float) (Math.random() - 0.5) * (config.range() / 10);
-currentValue += drift;  // gradual change, not random jumps
+currentValue += drift;
 ```
 
 **Why now:**
-After database integration, the database is empty. You cannot test read operations
-without data. Seeding fills the database without manual inserts.
+After database integration, the database is empty. Seeding fills it for testing.
 
 **Why it exists:**
-- Development: verifies read operations work with real data
-- Testing: reproducible dataset for queries
-- Realism: gradual value drift simulates actual sensors
+Random jumps don't simulate sensors. Gradual drift produces realistic time-series
+data that makes aggregation and downsampling results meaningful.
 
 ---
 
-### 9.2 Clear Endpoint
+### 10.2 Clear Endpoint
 
 **What it is:**
-A DELETE endpoint that removes data from the database, optionally filtered by tag.
+A DELETE endpoint that removes data, optionally filtered by tag.
+
+**Why it exists:**
+Development utility. Keeps the database clean between test runs.
+
+---
+
+## 11. Native SQL Queries
+
+**File:** `repository/HistoricalPointRepository.java`
+
+**What it is:**
+`@Query(nativeQuery = true)` sends SQL directly to PostgreSQL instead of generating
+it from method names. Required when the query is too complex for method name conventions.
 
 ```java
-@DeleteMapping("/api/admin/clear")
-public String clearData(@RequestParam(required = false) String tag) {
-    int deleted = dataSeedService.clearData(tag);
-    return (tag != null)
-        ? String.format("Deleted %d points for tag '%s'", deleted, tag)
-        : String.format("Deleted %d total points", deleted);
+@Query(value = """
+    SELECT AVG(data_value)
+    FROM historical_points
+    WHERE tag_name = :tagName
+    AND time_stamp BETWEEN :start AND :end
+    """, nativeQuery = true)
+Double avgByTagAndTimeRange(
+    @Param("tagName") String tagName,
+    @Param("start") Instant start,
+    @Param("end") Instant end
+);
+```
+
+**Why now:**
+Introduced before aggregation and time-bucket queries, which cannot be expressed
+as JPA method names.
+
+**Why it exists:**
+JPA method names cover simple queries. Complex queries — aggregations, window functions,
+`GROUP BY`, `DATE_TRUNC` — require raw SQL. `nativeQuery = true` is the escape hatch.
+
+**`:paramName` vs `?`:**
+Named parameters (`:tagName`) are clearer than positional parameters (`?`).
+Each named parameter is bound via `@Param("tagName")` on the method argument.
+
+**Return types for aggregate functions:**
+Use `Double` and `Long` (boxed types), not `double` and `long` (primitives).
+Aggregate functions return `null` when there are no matching rows. Primitives cannot
+be null — they would throw a `NullPointerException` at runtime.
+
+**Enums in native queries:**
+Native queries do not know about Java enums. Pass enum values as `String`
+(e.g. `"GOOD"`) and PostgreSQL compares against the `varchar` column directly.
+
+---
+
+## 12. Aggregation
+
+**Files:** `dto/AggregateResult.java`, `service/TagHistoryService.java`,
+`controller/HistoryController.java`
+
+**What it is:**
+Endpoint that calculates `AVG`, `MIN`, `MAX`, and `COUNT` over a time range,
+delegating the calculation to PostgreSQL rather than fetching rows into Java.
+
+```
+GET /api/tags/aggregate?tag=temperature&start=...&end=...
+```
+
+```json
+{
+  "tag": "temperature",
+  "start": "2026-05-28T...",
+  "end": "2026-06-04T...",
+  "count": 700,
+  "avg": 4.923,
+  "min": 0.021,
+  "max": 9.987
 }
 ```
 
 **Why now:**
-Alongside seeding. If you seed wrong data, you need a way to clear and re-seed.
+After native queries exist and the database has real data. Aggregating random
+generated data teaches nothing — you need real data to aggregate.
+
+**Why SQL aggregation, not Java:**
+You could fetch all 700 points into Java and calculate `avg` yourself. For 700 rows
+this works. For 10,000,000 rows it loads gigabytes into memory. SQL calculates
+aggregates server-side — only the result crosses the network.
+
+**`AggregateResult` is a DTO, not an entity:**
+It has no corresponding database table. It exists only as an API response shape.
+
+---
+
+## 13. Time-Bucket Queries
+
+**Files:** `dto/TimeBucketResult.java`, `repository/HistoricalPointRepository.java`,
+`service/TagHistoryService.java`
+
+**What it is:**
+Groups data into time intervals (minute, hour, day, week, month) and returns
+one aggregate row per interval.
+
+```
+GET /api/tags/buckets?tag=temperature&bucketSize=day
+```
+
+```json
+[
+  {"bucket":"2026-05-28T00:00:00Z","avg":4.91,"min":0.03,"max":9.98,"count":100},
+  {"bucket":"2026-05-29T00:00:00Z","avg":5.12,"min":0.11,"max":9.94,"count":100}
+]
+```
+
+**The SQL:**
+```sql
+SELECT
+    DATE_TRUNC(:bucketSize, time_stamp) AS bucket,
+    AVG(data_value) AS avg,
+    MIN(data_value) AS min,
+    MAX(data_value) AS max,
+    COUNT(*) AS count
+FROM historical_points
+WHERE tag_name = :tagName
+AND time_stamp BETWEEN :start AND :end
+GROUP BY bucket
+ORDER BY bucket ASC
+```
+
+**`DATE_TRUNC`:**
+Truncates a timestamp to the specified precision.
+`DATE_TRUNC('hour', '2026-06-04T10:37:22Z')` → `'2026-06-04T10:00:00Z'`.
+All points in the same hour get the same truncated timestamp, so `GROUP BY bucket`
+groups them together.
+
+**`GROUP BY`:**
+Required whenever you use aggregate functions (`AVG`, `MIN`, `MAX`, `COUNT`) alongside
+non-aggregate columns. Every column in `SELECT` that is not an aggregate must appear
+in `GROUP BY`.
+
+**Why now:**
+After aggregation (section 12) works. Time buckets are aggregation applied over
+time intervals — the same SQL functions, combined with `DATE_TRUNC` and `GROUP BY`.
 
 **Why it exists:**
-Development utility. Keeps the database clean between test runs.
+This is the core pattern of historian systems. Ignition's `queryTagHistory` with
+aggregation modes does exactly this. A dashboard showing a week of temperature data
+doesn't need 10,000 raw points — it needs 168 hourly averages.
+
+**Industrial relevance:**
+Time buckets are the correct approach for alert threshold detection. To check if
+temperature ever exceeded 30°C, query `MAX` per hour bucket and check if any bucket's
+`max > 30`. This reads the entire dataset without loading it into Java.
+
+**`List<Object[]>` return type:**
+Native queries returning custom columns (not a full entity) cannot be mapped to
+`HistoricalPointEntity`. Spring returns raw JDBC rows as `Object[]`. Each element
+is one column: `[0]=bucket`, `[1]=avg`, `[2]=min`, `[3]=max`, `[4]=count`.
+
+**Type conversion helpers:**
+The JDBC driver's Java type for each SQL column depends on the driver version.
+The same query may return `Timestamp`, `OffsetDateTime`, or `Instant` for a timestamp
+column on different environments. Defensive converters handle all cases:
+
+```java
+private Instant toInstant(Object value) {
+    if (value instanceof Instant i)              return i;
+    if (value instanceof java.sql.Timestamp ts)  return ts.toInstant();
+    if (value instanceof OffsetDateTime odt)     return odt.toInstant();
+    if (value instanceof LocalDateTime ldt)      return ldt.toInstant(ZoneOffset.UTC);
+    throw new IllegalStateException(
+        "Unexpected timestamp type: " + value.getClass().getName());
+}
+
+private Double toDouble(Object value) {
+    if (value == null)                   return null;
+    if (value instanceof Double d)       return d;
+    if (value instanceof BigDecimal bd)  return bd.doubleValue();
+    if (value instanceof Float f)        return f.doubleValue();
+    return ((Number) value).doubleValue();
+}
+
+private Long toLong(Object value) {
+    if (value == null)                   return null;
+    if (value instanceof Long l)         return l;
+    if (value instanceof BigDecimal bd)  return bd.longValue();
+    if (value instanceof Integer i)      return i.longValue();
+    return ((Number) value).longValue();
+}
+```
+
+**H2 compatibility:**
+`DATE_TRUNC` is PostgreSQL-specific. H2 (used in tests) does not support it.
+Tests that use this endpoint are tagged `@Tag("postgres-only")` and excluded
+from the standard test run via Maven Surefire configuration.
+
+---
+
+## 14. Downsampling
+
+**Files:** `dto/DownsampleResult.java`, `repository/HistoricalPointRepository.java`,
+`service/TagHistoryService.java`
+
+**What it is:**
+Reduces a large dataset to a target number of points while preserving the shape
+of the data. Used when a frontend chart can only render N points.
+
+```
+GET /api/tags/downsample?tag=temperature&targetPoints=100&method=bucket
+GET /api/tags/downsample?tag=temperature&targetPoints=100&method=nth
+```
+
+**Why now:**
+After time buckets exist, downsampling is a natural extension — it uses both
+time buckets (for the `bucket` method) and a new window function query (for the
+`nth` method).
+
+**Why it exists:**
+700 raw points for a 100-pixel-wide chart wastes bandwidth and rendering time.
+Downsampling gives the chart exactly what it needs.
+
+---
+
+### Method A: Every Nth Point
+
+Selects one actual data point every N rows. Preserves real values but can miss
+spikes that fall between sampled rows.
+
+```sql
+SELECT * FROM (
+    SELECT *,
+        ROW_NUMBER() OVER (ORDER BY time_stamp ASC) AS rn
+    FROM historical_points
+    WHERE tag_name = :tagName
+    AND time_stamp BETWEEN :start AND :end
+) AS numbered
+WHERE MOD(CAST(rn AS INTEGER), :nth) = 0
+ORDER BY time_stamp ASC
+LIMIT :maxPoints
+```
+
+**`ROW_NUMBER() OVER (...)`:**
+A window function that assigns a sequential integer to each row in the result set
+ordered by `time_stamp`. Unlike `GROUP BY`, window functions do not collapse rows —
+every row keeps its data and gains an extra `rn` column.
+
+**Why the subquery:**
+PostgreSQL does not allow window functions in a `WHERE` clause. The inner query
+runs first and computes `rn` for each row. The outer query then filters on `rn`.
+This is a standard SQL pattern when you need to filter on a computed window value.
+
+**`MOD(rn, nth) = 0`:**
+Keeps only rows where the row number is divisible by N. With `nth=7`, keeps rows
+7, 14, 21, 28... — evenly spaced through the dataset.
+
+**N calculation:**
+```java
+long totalPoints = repository.countByTagAndTimeRange(tagName, startTime, endTime);
+int nth = (int) Math.max(1, totalPoints / targetPoints);
+```
+
+If you have 700 points and want 100, `nth = 700 / 100 = 7`. Every 7th row is kept.
+
+---
+
+### Method B: Time Buckets
+
+Reuses the `findTimeBuckets` query from section 13. Automatically selects the
+bucket size based on the time range and target point count.
+
+```java
+long totalSeconds = ChronoUnit.SECONDS.between(startTime, endTime);
+long secondsPerBucket = Math.max(1, totalSeconds / targetPoints);
+
+String bucketSize;
+if (secondsPerBucket < 120)    bucketSize = "minute";
+else if (secondsPerBucket < 7200)  bucketSize = "hour";
+else if (secondsPerBucket < 172800) bucketSize = "day";
+else                            bucketSize = "week";
+```
+
+**Why bucket aggregation catches spikes that Nth point misses:**
+Nth point skips rows before looking at them — a spike between two sampled rows
+is never seen. Time buckets compute `MAX` over every row in each interval — a spike
+always contributes to the `MAX` regardless of how many rows surround it.
+
+---
+
+### Choosing the Right Method
+
+| Use case | Method | Reason |
+|---|---|---|
+| Line chart showing trend | bucket (avg) | Trend is preserved, noise reduced |
+| Alert threshold detection | bucket (max) | Spikes caught within each interval |
+| Daily min/max report | bucket (min/max) | Exact aggregates, not sampled values |
+| Export of actual sensor readings | nth | Preserves real values, not averages |
+
+---
+
+## 15. Testing
+
+**Files:** `src/test/java/...`
+
+### 15.1 Unit Tests
+
+**What it is:**
+Tests that verify one class in isolation with no Spring context, no database,
+and no HTTP. Dependencies are replaced with mocks.
+
+```java
+class TagHistoryServiceTest {
+
+    private HistoricalPointRepository repository;
+    private TagHistoryService service;
+
+    @BeforeEach
+    void setUp() {
+        repository = mock(HistoricalPointRepository.class);
+        service = new TagHistoryService(repository);
+    }
+
+    @Test
+    void getTagConfig_invalidTag_throwsTagNotFoundException() {
+        assertThrows(TagNotFoundException.class, () -> {
+            service.getTagConfig("invalid_tag");
+        });
+    }
+}
+```
+
+**Why now:**
+After the service layer is stable. Unit tests test business logic — they're
+meaningless before there is logic to test.
+
+**Why it exists:**
+- Fast: no Spring startup, no database — runs in milliseconds
+- Isolated: if a test fails, you know the service is broken, not the database
+- Focused: one class, one concern at a time
+
+**`mock(HistoricalPointRepository.class)`:**
+Creates a fake repository with all the same methods, but they do nothing and return
+null by default. Your service thinks it has a real repository. It doesn't.
+
+**`@BeforeEach`:**
+Runs before every test method. Recreates the mock and service fresh so tests don't
+affect each other.
+
+**`assertThrows`:**
+Verifies a specific exception is thrown. If the code does NOT throw, the test fails.
+
+**`assertEquals`:**
+Verifies two values are equal. If they differ, the test fails.
+
+---
+
+### 15.2 Integration Tests
+
+**What it is:**
+Tests that verify the full HTTP stack — request in, response out — with a real
+database (H2 in-memory).
+
+```java
+@SpringBootTest
+@AutoConfigureMockMvc
+class HistoryControllerIntegrationTest {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private HistoricalPointRepository repository;
+
+    @BeforeEach
+    void setUp() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void getHistory_invalidTag_returns404() throws Exception {
+        mockMvc.perform(get("/api/tags/history")
+                .param("tag", "invalid_tag"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.status").value(404));
+    }
+}
+```
+
+**Why now:**
+After unit tests work. Integration tests are slower and more complex — unit tests
+verify logic, integration tests verify the system works end-to-end.
+
+**Why it exists:**
+Unit tests mock the repository. Integration tests use a real database. This catches
+bugs that only appear when all layers work together (SQL syntax errors, JPA mapping
+issues, HTTP serialization problems).
+
+**`@SpringBootTest`:**
+Starts the full Spring application context. All beans, all wiring, real configuration.
+
+**`@AutoConfigureMockMvc`:**
+Provides `MockMvc` — simulates HTTP requests without starting a real server.
+
+**`MockMvc.perform()`:**
+Simulates an HTTP request. `.param()` adds query parameters.
+
+**`andExpect()`:**
+Asserts on the response. Common matchers:
+- `status().isOk()` — HTTP 200
+- `status().isNotFound()` — HTTP 404
+- `status().isBadRequest()` — HTTP 400
+- `jsonPath("$.field").value(x)` — JSON field equals value
+- `jsonPath("$", hasSize(n))` — JSON array has n elements
+
+**H2 in-memory database:**
+Integration tests use H2 instead of PostgreSQL. H2 starts fresh, creates the schema,
+runs the tests, then drops everything. No data bleeds between test runs.
+Test configuration lives in `src/test/resources/application.properties`.
+
+**`@Tag("postgres-only")`:**
+Some queries use PostgreSQL-specific syntax (`DATE_TRUNC`, window functions via
+subqueries) that H2 does not support. These tests are tagged and excluded from the
+standard Maven test run:
+
+```xml
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <excludedGroups>postgres-only</excludedGroups>
+    </configuration>
+</plugin>
+```
+
+---
+
+## 16. Git Workflows
+
+### 16.1 .gitignore
+
+Files that must never be committed:
+```gitignore
+target/
+*.class
+application.properties       # contains database credentials
+application-*.properties
+*.env
+.idea/
+*.iml
+.vscode/
+.DS_Store
+postgres_data/
+```
+
+`application.properties.example` is committed — it shows what needs configuring
+without exposing real credentials.
+
+---
+
+### 16.2 Commit Message Convention
+
+```
+type: short description in sentence case
+```
+
+Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`
+
+```
+feat: add batch write endpoint with transactional rollback
+fix: rename timeStamp field to match JPA method name convention
+refactor: extract TagConfig to reduce switch duplication
+docs: add SPRING_NOTES.md with architecture documentation
+test: add unit and integration tests for service and controller
+```
+
+**One commit = one logical change.**
+If you changed two unrelated things, make two commits.
+
+---
+
+### 16.3 GitHub Flow
+
+```
+main (always working, always deployable)
+  ↓ branch from
+feature/add-aggregation-endpoint
+  ↓ work on branch
+  ↓ open Pull Request on GitHub
+  ↓ squash and merge into main
+  ↓ delete feature branch
+```
+
+**Commands:**
+```bash
+git checkout -b feature/name    # create and switch to branch
+git branch                      # check current branch
+git add src/path/to/file.java   # stage specific files (avoid git add .)
+git commit -m "feat: description"
+git push origin feature/name
+# merge via GitHub PR
+git checkout main
+git pull origin main
+git branch -d feature/name      # delete local branch
+```
+
+**Avoid `git add .`:**
+Stages everything, including files you didn't intend to commit. Stage files
+explicitly so you know exactly what each commit contains.
+
+**SSH authentication:**
+GitHub no longer accepts passwords. Set up SSH:
+```bash
+ssh-keygen -t ed25519 -C "your@email.com"
+cat ~/.ssh/id_ed25519.pub       # copy this to GitHub Settings → SSH keys
+git remote set-url origin git@github.com:username/repo.git
+ssh -T git@github.com           # verify
+```
 
 ---
 
@@ -881,104 +1442,50 @@ Development utility. Keeps the database clean between test runs.
 src/main/java/com/victor/industrial_api/
 │
 ├── controller/
-│   ├── HistoryController.java    HTTP interface for read and write operations
-│   └── AdminController.java     HTTP interface for admin operations
+│   ├── HistoryController.java    Read, write, aggregate, bucket, downsample endpoints
+│   └── AdminController.java      Seed and clear endpoints
 │
 ├── service/
-│   ├── TagHistoryService.java   Business logic: queries, writes, validation
-│   └── DataSeedService.java     Business logic: generates and inserts test data
+│   ├── TagHistoryService.java    All business logic and query orchestration
+│   └── DataSeedService.java      Test data generation and insertion
 │
 ├── repository/
-│   └── HistoricalPointRepository.java   Database access layer
+│   └── HistoricalPointRepository.java   JPA methods + native SQL queries
 │
 ├── entity/
-│   └── HistoricalPointEntity.java   Database table mapping
+│   └── HistoricalPointEntity.java   Database table mapping (mutable, JPA-compatible)
 │
 ├── model/
-│   ├── HistoricalPoint.java     API response record
+│   ├── HistoricalPoint.java     API response record (read operations)
 │   └── Quality.java             Enum: GOOD, BAD, UNCERTAIN
 │
 ├── dto/
-│   └── DataPointRequest.java    API request record (write operations)
+│   ├── DataPointRequest.java    Write request shape
+│   ├── AggregateResult.java     Aggregation response shape
+│   ├── TimeBucketResult.java    Time-bucket response shape
+│   └── DownsampleResult.java    Downsampling response shape
 │
 └── exception/
     ├── TagNotFoundException.java      404 — tag does not exist
     ├── GlobalExceptionHandler.java    Converts exceptions to HTTP responses
-    └── ErrorResponse.java            Standard error response record
+    └── ErrorResponse.java             Standard error response record
 ```
 
 ---
 
-## Request Flow — Complete Example
+## Complete API Reference
 
-```
-GET /api/tags/history?tag=temperature&points=10&quality=GOOD
-         |
-         ▼
-HistoryController.history()
-  - Extracts: tag="temperature", points=10, quality=GOOD
-  - Calls: tagHistoryService.getHistoricalData(...)
-         |
-         ▼
-TagHistoryService.getHistoricalData()
-  - Validates: tag not null/empty
-  - Validates: points between 1 and 1000
-  - Calls: getTagConfig("temperature") — confirms tag is known
-  - Parses: start/end to Instant (defaults: now-2h to now)
-  - Calls: repository.findByTagNameAndTimeStampBetween(...)
-         |
-         ▼
-HistoricalPointRepository
-  - Spring generates SQL:
-    SELECT * FROM historical_points
-    WHERE tag_name = 'temperature'
-    AND time_stamp BETWEEN ? AND ?
-  - Returns: List<HistoricalPointEntity>
-         |
-         ▼
-TagHistoryService (continued)
-  - Filters by quality: GOOD only
-  - Limits to 10 points
-  - Converts: List<HistoricalPointEntity> → List<HistoricalPoint>
-         |
-         ▼
-HistoryController (continued)
-  - Returns: List<HistoricalPoint>
-         |
-         ▼
-Spring / Jackson
-  - Serializes to JSON
-         |
-         ▼
-Client receives:
-[
-  {"timestamp": "2026-05-21T10:00:00Z", "value": 23.5, "quality": "GOOD"},
-  ...
-]
-```
-
----
-
-## Error Flow Example
-
-```
-GET /api/tags/history?tag=invalid
-         |
-         ▼
-TagHistoryService.getHistoricalData()
-  - Calls getTagConfig("invalid")
-  - switch hits default → throws TagNotFoundException("invalid")
-         |
-         ▼
-GlobalExceptionHandler.handleTagNotFound()
-  - Catches TagNotFoundException
-  - Creates ErrorResponse(404, "Tag not found: invalid")
-  - Returns ResponseEntity with HTTP 404
-         |
-         ▼
-Client receives:
-{"status": 404, "message": "Tag not found: invalid"}
-```
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/tags/history` | Paginated historical data with optional filters |
+| GET | `/api/tags/latest` | Single most recent point for a tag |
+| GET | `/api/tags/aggregate` | AVG, MIN, MAX, COUNT over a time range |
+| GET | `/api/tags/buckets` | Time-bucketed aggregates (hourly, daily, etc.) |
+| GET | `/api/tags/downsample` | Reduced dataset for charting (nth or bucket method) |
+| POST | `/api/tags/data` | Insert single data point |
+| POST | `/api/tags/batch` | Insert multiple data points in one transaction |
+| POST | `/api/admin/seed` | Generate and insert test data |
+| DELETE | `/api/admin/clear` | Remove data (optionally filtered by tag) |
 
 ---
 
@@ -991,13 +1498,14 @@ Client receives:
 
 **Services:**
 - Contain all business logic
-- Stateless (no mutable fields for request data)
+- Stateless — one instance shared across all requests, no mutable fields for request data
 - Call repositories, return domain objects
 
 **Repositories:**
 - Only handle database access
 - No business logic
-- Method names must match Java field names, not database column names
+- JPA method names must match Java field names, not database column names
+- Use `@Query(nativeQuery = true)` when JPA method names are insufficient
 
 **Entities vs Records:**
 - Entities: mutable, for database (JPA requirement)
@@ -1008,3 +1516,14 @@ Client receives:
 - Use `@Transactional` on any method that writes to the database
 - Especially important for batch operations
 - Guarantees all-or-nothing behavior
+
+**Native queries:**
+- Use `Double`/`Long` (boxed), not `double`/`long` (primitive) — aggregates can return null
+- Pass enums as `String` — native queries don't know about Java enums
+- Window functions cannot appear in `WHERE` — wrap in a subquery
+- Use defensive type converters for `Object[]` results — JDBC types vary by driver version
+
+**Testing:**
+- Unit tests: mock dependencies, test one class, fast
+- Integration tests: full stack, real database (H2), slower
+- Tag PostgreSQL-specific tests with `@Tag("postgres-only")` and exclude from CI
