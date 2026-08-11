@@ -1,4 +1,4 @@
-# Spring Boot — Industrial API Learning Notes
+# Spring Boot - Industrial API Learning Notes
 
 This document covers every concept introduced in this project, in the order it was built,
 with the reason for that order and the reason each concept exists.
@@ -9,10 +9,10 @@ with the reason for that order and the reason each concept exists.
 
 Each section follows this structure:
 
-- **What it is** — the concept in plain language
-- **Why now** — why this step comes before the next one
-- **Why it exists** — the problem it solves
-- **Where it lives in the project** — the file(s) involved
+- **What it is** - the concept in plain language
+- **Why now** - why this step comes before the next one
+- **Why it exists** - the problem it solves
+- **Where it lives in the project** - the file(s) involved
 
 ---
 
@@ -37,7 +37,7 @@ pom.xml
 
 ---
 
-## 2. Controllers — HTTP Interface Layer
+## 2. Controllers - HTTP Interface Layer
 
 **File:** `controller/HistoryController.java`
 
@@ -166,7 +166,7 @@ structured payloads and are the REST standard for write operations.
 
 ---
 
-## 3. Models — Data Structure Layer
+## 3. Models - Data Structure Layer
 
 **Files:** `model/HistoricalPoint.java`, `model/Quality.java`
 
@@ -203,7 +203,7 @@ public enum Quality {
 
 **Why now:**
 Introduced when data quality tracking was added. Before enums, quality was a free
-String — any value was accepted.
+String - any value was accepted.
 
 **Why it exists:**
 Enums prevent invalid values at the Java level. Spring also validates enum query
@@ -211,7 +211,7 @@ parameters automatically, returning 400 for unknown values without any manual ch
 
 ---
 
-## 4. Service Layer — Business Logic
+## 4. Service Layer - Business Logic
 
 **File:** `service/TagHistoryService.java`
 
@@ -235,7 +235,7 @@ After the controller works, it contains logic that does not belong there. The se
 extracts that logic into a dedicated layer.
 
 **Why it exists:**
-Controllers should only handle HTTP — receive input, return output. Business rules
+Controllers should only handle HTTP - receive input, return output. Business rules
 belong in a service so they can be:
 - Reused from multiple controllers
 - Tested independently of HTTP
@@ -301,7 +301,7 @@ After dependency injection works, you learn service lifecycle. Need to understan
 services are singletons by default.
 
 **Why it exists:**
-Services are shared across all requests — Spring creates one instance for the entire
+Services are shared across all requests - Spring creates one instance for the entire
 application. If you store request data in a field, all concurrent requests read and
 write the same field simultaneously, corrupting each other's data.
 
@@ -571,7 +571,7 @@ After configuration, you define what the table looks like. JPA reads this class
 and creates the table automatically.
 
 **Why it exists:**
-JPA cannot persist a record — records are immutable and have no default constructor.
+JPA cannot persist a record - records are immutable and have no default constructor.
 The entity is a mutable class that JPA can instantiate and populate from database rows.
 
 **Why not use `HistoricalPoint` (the record) directly:**
@@ -595,7 +595,7 @@ not the database column name.
 
 **What it is:**
 An index is a separate data structure that maps field values to row locations.
-Like a book index — instead of reading every page, you jump directly to the right rows.
+Like a book index - instead of reading every page, you jump directly to the right rows.
 
 ```java
 @Table(name = "historical_points", indexes = {
@@ -606,7 +606,7 @@ Like a book index — instead of reading every page, you jump directly to the ri
 
 **Why now:**
 Added before queries. Every query you write hits the database. Without indexes,
-every query does a full table scan — reads every row. With indexes, queries jump
+every query does a full table scan - reads every row. With indexes, queries jump
 directly to matching rows.
 
 **Why it exists:**
@@ -625,7 +625,7 @@ SELECT * FROM historical_points
 WHERE tag_name = 'temperature'
 AND time_stamp > NOW() - INTERVAL '1 hour';
 ```
-Look for `Index Scan` in the output — this confirms the index is being used.
+Look for `Index Scan` in the output - this confirms the index is being used.
 `Seq Scan` means the index is not being used.
 
 ---
@@ -672,19 +672,19 @@ After the entity exists, you create the data access layer. The repository sits b
 the service and the database.
 
 **Why it exists:**
-- Services should not write SQL directly — it is fragile and hard to test
+- Services should not write SQL directly - it is fragile and hard to test
 - `JpaRepository` provides `save`, `saveAll`, `findAll`, `deleteAll`, `count` for free
 - Spring generates query implementations from method names
 
-**Critical note — field name matching:**
+**Critical note - field name matching:**
 Repository method names must match the Java field name exactly, not the database column name.
 
 ```java
 // Java field: private Instant timeStamp
 // Database column: time_stamp
 
-findByTagNameAndTimeStampBetween(...)   // CORRECT — matches Java field
-findByTagNameAndTimestampBetween(...)   // WRONG — throws exception at startup
+findByTagNameAndTimeStampBetween(...)   // CORRECT - matches Java field
+findByTagNameAndTimestampBetween(...)   // WRONG - throws exception at startup
 ```
 
 ---
@@ -774,7 +774,7 @@ LIMIT ? OFFSET ?
 
 **Why now:**
 Added after repositories work. The previous approach fetched all rows into memory
-then discarded most of them — correct but wasteful at scale.
+then discarded most of them - correct but wasteful at scale.
 
 **Why it exists:**
 Without pagination, a request for 10 points from a tag with 1,000,000 rows loads
@@ -782,9 +782,9 @@ all 1,000,000 into memory, keeps 10, and discards 999,990. This crashes applicat
 under real historian load.
 
 **`PageRequest.of(page, size, sort)` parameters:**
-- `page` — zero-indexed page number (0 = first page)
-- `size` — number of rows to return
-- `sort` — `Sort.by("timeStamp").descending()` = most recent first
+- `page` - zero-indexed page number (0 = first page)
+- `size` - number of rows to return
+- `sort` - `Sort.by("timeStamp").descending()` = most recent first
 
 **`Page` vs `List`:**
 `Page<T>` contains the results plus metadata (total count, total pages).
@@ -793,7 +793,7 @@ for building paginated API responses.
 
 ---
 
-## 8. DTOs — Request Shape Definition
+## 8. DTOs - Request Shape Definition
 
 **File:** `dto/DataPointRequest.java`
 
@@ -957,8 +957,8 @@ Introduced before aggregation and time-bucket queries, which cannot be expressed
 as JPA method names.
 
 **Why it exists:**
-JPA method names cover simple queries. Complex queries — aggregations, window functions,
-`GROUP BY`, `DATE_TRUNC` — require raw SQL. `nativeQuery = true` is the escape hatch.
+JPA method names cover simple queries. Complex queries - aggregations, window functions,
+`GROUP BY`, `DATE_TRUNC` - require raw SQL. `nativeQuery = true` is the escape hatch.
 
 **`:paramName` vs `?`:**
 Named parameters (`:tagName`) are clearer than positional parameters (`?`).
@@ -967,7 +967,7 @@ Each named parameter is bound via `@Param("tagName")` on the method argument.
 **Return types for aggregate functions:**
 Use `Double` and `Long` (boxed types), not `double` and `long` (primitives).
 Aggregate functions return `null` when there are no matching rows. Primitives cannot
-be null — they would throw a `NullPointerException` at runtime.
+be null - they would throw a `NullPointerException` at runtime.
 
 **Enums in native queries:**
 Native queries do not know about Java enums. Pass enum values as `String`
@@ -1002,12 +1002,12 @@ GET /api/tags/aggregate?tag=temperature&start=...&end=...
 
 **Why now:**
 After native queries exist and the database has real data. Aggregating random
-generated data teaches nothing — you need real data to aggregate.
+generated data teaches nothing - you need real data to aggregate.
 
 **Why SQL aggregation, not Java:**
 You could fetch all 700 points into Java and calculate `avg` yourself. For 700 rows
 this works. For 10,000,000 rows it loads gigabytes into memory. SQL calculates
-aggregates server-side — only the result crosses the network.
+aggregates server-side - only the result crosses the network.
 
 **`AggregateResult` is a DTO, not an entity:**
 It has no corresponding database table. It exists only as an API response shape.
@@ -1062,12 +1062,12 @@ in `GROUP BY`.
 
 **Why now:**
 After aggregation (section 12) works. Time buckets are aggregation applied over
-time intervals — the same SQL functions, combined with `DATE_TRUNC` and `GROUP BY`.
+time intervals - the same SQL functions, combined with `DATE_TRUNC` and `GROUP BY`.
 
 **Why it exists:**
 This is the core pattern of historian systems. Ignition's `queryTagHistory` with
 aggregation modes does exactly this. A dashboard showing a week of temperature data
-doesn't need 10,000 raw points — it needs 168 hourly averages.
+doesn't need 10,000 raw points - it needs 168 hourly averages.
 
 **Industrial relevance:**
 Time buckets are the correct approach for alert threshold detection. To check if
@@ -1133,7 +1133,7 @@ GET /api/tags/downsample?tag=temperature&targetPoints=100&method=nth
 ```
 
 **Why now:**
-After time buckets exist, downsampling is a natural extension — it uses both
+After time buckets exist, downsampling is a natural extension - it uses both
 time buckets (for the `bucket` method) and a new window function query (for the
 `nth` method).
 
@@ -1163,7 +1163,7 @@ LIMIT :maxPoints
 
 **`ROW_NUMBER() OVER (...)`:**
 A window function that assigns a sequential integer to each row in the result set
-ordered by `time_stamp`. Unlike `GROUP BY`, window functions do not collapse rows —
+ordered by `time_stamp`. Unlike `GROUP BY`, window functions do not collapse rows -
 every row keeps its data and gains an extra `rn` column.
 
 **Why the subquery:**
@@ -1173,7 +1173,7 @@ This is a standard SQL pattern when you need to filter on a computed window valu
 
 **`MOD(rn, nth) = 0`:**
 Keeps only rows where the row number is divisible by N. With `nth=7`, keeps rows
-7, 14, 21, 28... — evenly spaced through the dataset.
+7, 14, 21, 28... - evenly spaced through the dataset.
 
 **N calculation:**
 ```java
@@ -1202,8 +1202,8 @@ else                            bucketSize = "week";
 ```
 
 **Why bucket aggregation catches spikes that Nth point misses:**
-Nth point skips rows before looking at them — a spike between two sampled rows
-is never seen. Time buckets compute `MAX` over every row in each interval — a spike
+Nth point skips rows before looking at them - a spike between two sampled rows
+is never seen. Time buckets compute `MAX` over every row in each interval - a spike
 always contributes to the `MAX` regardless of how many rows surround it.
 
 ---
@@ -1251,11 +1251,11 @@ class TagHistoryServiceTest {
 ```
 
 **Why now:**
-After the service layer is stable. Unit tests test business logic — they're
+After the service layer is stable. Unit tests test business logic - they're
 meaningless before there is logic to test.
 
 **Why it exists:**
-- Fast: no Spring startup, no database — runs in milliseconds
+- Fast: no Spring startup, no database - runs in milliseconds
 - Isolated: if a test fails, you know the service is broken, not the database
 - Focused: one class, one concern at a time
 
@@ -1278,7 +1278,7 @@ Verifies two values are equal. If they differ, the test fails.
 ### 15.2 Integration Tests
 
 **What it is:**
-Tests that verify the full HTTP stack — request in, response out — with a real
+Tests that verify the full HTTP stack - request in, response out - with a real
 database (H2 in-memory).
 
 ```java
@@ -1305,7 +1305,7 @@ class HistoryControllerIntegrationTest {
 ```
 
 **Why now:**
-After unit tests work. Integration tests are slower and more complex — unit tests
+After unit tests work. Integration tests are slower and more complex - unit tests
 verify logic, integration tests verify the system works end-to-end.
 
 **Why it exists:**
@@ -1317,18 +1317,18 @@ issues, HTTP serialization problems).
 Starts the full Spring application context. All beans, all wiring, real configuration.
 
 **`@AutoConfigureMockMvc`:**
-Provides `MockMvc` — simulates HTTP requests without starting a real server.
+Provides `MockMvc` - simulates HTTP requests without starting a real server.
 
 **`MockMvc.perform()`:**
 Simulates an HTTP request. `.param()` adds query parameters.
 
 **`andExpect()`:**
 Asserts on the response. Common matchers:
-- `status().isOk()` — HTTP 200
-- `status().isNotFound()` — HTTP 404
-- `status().isBadRequest()` — HTTP 400
-- `jsonPath("$.field").value(x)` — JSON field equals value
-- `jsonPath("$", hasSize(n))` — JSON array has n elements
+- `status().isOk()` - HTTP 200
+- `status().isNotFound()` - HTTP 404
+- `status().isBadRequest()` - HTTP 400
+- `jsonPath("$.field").value(x)` - JSON field equals value
+- `jsonPath("$", hasSize(n))` - JSON array has n elements
 
 **H2 in-memory database:**
 Integration tests use H2 instead of PostgreSQL. H2 starts fresh, creates the schema,
@@ -1370,7 +1370,7 @@ application-*.properties
 postgres_data/
 ```
 
-`application.properties.example` is committed — it shows what needs configuring
+`application.properties.example` is committed - it shows what needs configuring
 without exposing real credentials.
 
 ---
@@ -1466,7 +1466,7 @@ src/main/java/com/victor/industrial_api/
 │   └── DownsampleResult.java    Downsampling response shape
 │
 └── exception/
-    ├── TagNotFoundException.java      404 — tag does not exist
+    ├── TagNotFoundException.java      404 - tag does not exist
     ├── GlobalExceptionHandler.java    Converts exceptions to HTTP responses
     └── ErrorResponse.java             Standard error response record
 ```
@@ -1498,7 +1498,7 @@ src/main/java/com/victor/industrial_api/
 
 **Services:**
 - Contain all business logic
-- Stateless — one instance shared across all requests, no mutable fields for request data
+- Stateless - one instance shared across all requests, no mutable fields for request data
 - Call repositories, return domain objects
 
 **Repositories:**
@@ -1518,10 +1518,10 @@ src/main/java/com/victor/industrial_api/
 - Guarantees all-or-nothing behavior
 
 **Native queries:**
-- Use `Double`/`Long` (boxed), not `double`/`long` (primitive) — aggregates can return null
-- Pass enums as `String` — native queries don't know about Java enums
-- Window functions cannot appear in `WHERE` — wrap in a subquery
-- Use defensive type converters for `Object[]` results — JDBC types vary by driver version
+- Use `Double`/`Long` (boxed), not `double`/`long` (primitive) - aggregates can return null
+- Pass enums as `String` - native queries don't know about Java enums
+- Window functions cannot appear in `WHERE` - wrap in a subquery
+- Use defensive type converters for `Object[]` results - JDBC types vary by driver version
 
 **Testing:**
 - Unit tests: mock dependencies, test one class, fast
